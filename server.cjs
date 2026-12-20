@@ -59,11 +59,11 @@ ws.on('connection',(c,req)=>{
    let code=String(m.code||'').toUpperCase()
    if(!code){
     do{code=Array.from({length:6},()=> 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[randomInt(32)]).join('')}while(rooms.has(code))
-    rooms.set(code,{code,city:!!m.city,host:c,members:new Map(),mode:m.mode==="teams"?"teams":"sandbox",kills:[0,0],wins:[0,0],round:1,winner:null})
+    rooms.set(code,{code,city:!!m.city,host:c,members:new Map(),mode:m.zombies===true?"zombies":m.mode==="teams"?"teams":"sandbox",kills:[0,0],wins:[0,0],round:1,winner:null})
    }
    const r=rooms.get(code)
    if(!r||r.members.size>=8)return send(c,{t:'error',msg:r?'Rummet er fyldt':'Ukendt rumkode'})
-   if(r.city!==!!m.city)return send(c,{t:'map',city:r.city,code})
+   if(r.city!==!!m.city||(r.mode==='zombies')!==(m.zombies===true))return send(c,{t:'map',city:r.city,zombies:r.mode==='zombies',code})
    room=r;c.id=++seq;c.name=String(m.name||'').trim().slice(0,16)||'Spiller '+seq;c.car=-1;c.seat=0
    const members=[...r.members.values()]
    const red=members.filter(player=>player.team===0).length
@@ -75,7 +75,7 @@ ws.on('connection',(c,req)=>{
   }
   const r=room,id=c.id,host=c===r.host
   if(m.t==='chat'&&typeof m.text==='string')broadcast(r,{t:'chat',id,text:m.text.slice(0,110)})
-  if(m.t==='seat'&&Number.isInteger(m.car)&&m.car>=-1&&m.car<(r.city?31:5)){
+  if(m.t==='seat'&&r.mode!=='zombies'&&Number.isInteger(m.car)&&m.car>=-1&&m.car<(r.city?31:5)){
    const others=[...r.members.values()].filter(o=>o!==c&&o.car===m.car)
    if(m.car>=0&&(others.some(o=>o.seat===+!!m.seat)||(m.seat&&!others.length)))return send(c,{t:'busy'})
    c.car=m.car;c.seat=+!!m.seat;list(r)
@@ -86,7 +86,7 @@ ws.on('connection',(c,req)=>{
   }
   if(m.t==='revive'&&r.mode==='teams'&&Date.now()>=c.respawnAt)c.hp=100
   if(m.t==='landing'&&vector(m.v))broadcast(r,{t:'landing',v:m.v},c)
-  if(m.t==='hit'&&vector(m.v)&&Number.isFinite(m.d)){
+  if(m.t==='hit'&&r.mode!=='zombies'&&vector(m.v)&&Number.isFinite(m.d)){
    const target=r.members.get(m.to),d=Math.max(0,Math.min(200,m.d))
    if(!target||target===c||!d)return
    if(r.mode==='teams'){
@@ -99,6 +99,10 @@ ws.on('connection',(c,req)=>{
      broadcast(r,matchState(r))
     }
    }else send(target,{t:'hit',id,v:m.v,d})
+  }
+  if(m.t==='zombieAttack'&&host&&r.mode==='zombies'&&Number.isFinite(m.d)){
+   const target=r.members.get(m.to)
+   if(target)send(target,{t:'zombieAttack',d:Math.max(0,Math.min(50,m.d))})
   }
   if(m.t==='world'&&host)broadcast(r,m,c)
   if(m.t==='event'&&raw.length<600&&vector(m.v)&&Number.isInteger(m.i)&&Number.isFinite(m.d))send(r.host,{...m,id})
