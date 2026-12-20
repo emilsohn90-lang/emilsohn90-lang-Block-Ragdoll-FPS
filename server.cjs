@@ -104,7 +104,15 @@ ws.on('connection',(c,req)=>{
    const target=r.members.get(m.to)
    if(target)send(target,{t:'zombieAttack',d:Math.max(0,Math.min(50,m.d))})
   }
-  if(m.t==='zombieOrb'&&host&&r.mode==='zombies'&&vector(m.pos)&&vector(m.v))broadcast(r,{t:'zombieOrb',pos:m.pos,v:m.v},c)
+  if(m.t==='zombieSplash'&&host&&r.mode==='zombies'&&Number.isSafeInteger(m.id)&&vector(m.entry)&&vector(m.exit))broadcast(r,{t:'zombieSplash',id:m.id,entry:m.entry,exit:m.exit},c)
+  if(m.t==='bodyWound'&&raw.length<680&&['npc','driver','player'].includes(m.kind)&&Number.isSafeInteger(m.id)&&m.id>=0){
+   const w=m.w
+   if(w&&Number.isInteger(w.limb)&&w.limb>=0&&w.limb<6&&vector(w.entry)&&vector(w.exit)&&
+      [...w.entry,...w.exit].every(x=>Math.abs(x)<=3)&&Number.isFinite(w.radius)&&w.radius>=.02&&w.radius<=.14&&['water','zombie','dry'].includes(w.style)){
+    broadcast(r,{t:'bodyWound',kind:m.kind,id:m.id,w},c)
+   }
+  }
+  if(m.t==='limbLoss'&&host&&['npc','driver'].includes(m.kind)&&Number.isSafeInteger(m.id)&&m.id>=0&&[1,2,3,4].includes(m.limb)&&vector(m.v))broadcast(r,{t:'limbLoss',kind:m.kind,id:m.id,limb:m.limb,v:m.v},c)
   if(m.t==='world'&&host)broadcast(r,m,c)
   if(m.t==='event'&&raw.length<600&&vector(m.v)&&Number.isInteger(m.i)&&Number.isFinite(m.d))send(r.host,{...m,id})
   if(m.t==='point'&&host&&r.members.has(m.to))send(r.members.get(m.to),{t:'point'})
