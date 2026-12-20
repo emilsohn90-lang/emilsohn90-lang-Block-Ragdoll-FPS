@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: block-ragdoll-fps
+    runtime: node
+    region: frankfurt
+    plan: free
+    buildCommand: npm ci --omit=dev --ignore-scripts
+    startCommand: node server.cjs
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: ">=24.0.0 <25.0.0"
+
