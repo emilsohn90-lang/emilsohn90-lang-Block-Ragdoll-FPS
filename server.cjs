@@ -104,6 +104,7 @@ ws.on('connection',(c,req)=>{
    const target=r.members.get(m.to)
    if(target)send(target,{t:'zombieAttack',d:Math.max(0,Math.min(50,m.d))})
   }
+  if(m.t==='zombieOrb'&&host&&r.mode==='zombies'&&vector(m.pos)&&vector(m.v))broadcast(r,{t:'zombieOrb',pos:m.pos,v:m.v},c)
   if(m.t==='world'&&host)broadcast(r,m,c)
   if(m.t==='event'&&raw.length<600&&vector(m.v)&&Number.isInteger(m.i)&&Number.isFinite(m.d))send(r.host,{...m,id})
   if(m.t==='point'&&host&&r.members.has(m.to))send(r.members.get(m.to),{t:'point'})
