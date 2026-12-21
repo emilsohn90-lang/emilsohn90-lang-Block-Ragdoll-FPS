@@ -44,6 +44,76 @@ function endRound(r,team) {
   broadcast(r,matchState(r))
  },5000).unref()
 }
+
+function martStatus(r){
+ const game=r.mart
+ broadcast(r,{t:'mart',phase:game.phase,round:game.round,seeker:game.seeker,
+  shots:game.shots,left:Math.max(0,game.until-Date.now()),held:game.held,
+  found:[...game.found],players:[...r.members.values()].map(c=>[c.id,c.name,c.skin,c.slot])})
+}
+function martFinish(r,result){
+ const game=r.mart
+ clearTimeout(game.timer)
+ game.phase=result
+ game.until=0
+ martStatus(r)
+}
+function martCheck(r){
+ const game=r.mart
+ if(!['hide','seek'].includes(game.phase))return
+ if(!r.members.has(game.seeker)||r.members.size<2)return martFinish(r,'waiting')
+ if([...r.members.keys()].every(id=>id===game.seeker||game.found.has(id)))return martFinish(r,'seeker')
+ if(game.shots===0)return martFinish(r,'hiders')
+}
+function martStart(r){
+ const game=r.mart, players=[...r.members.values()]
+ if(players.length<2||['hide','seek'].includes(game.phase))return
+ const previous=players.findIndex(c=>c.id===game.seeker)
+ game.seeker=players[previous<0?randomInt(players.length):(previous+1)%players.length].id
+ game.round++
+ game.shots=20
+ game.found.clear()
+ game.held={}
+ game.phase='hide'
+ game.until=Date.now()+15000
+ players.forEach((c,i)=>{c.slot=i;c.skin=randomInt(15);c.lastFire=0})
+ martStatus(r)
+ game.timer=setTimeout(()=>{
+  game.phase='seek'
+  game.until=Date.now()+180000
+  martStatus(r)
+  game.timer=setTimeout(()=>martFinish(r,'hiders'),180000).unref()
+ },15000).unref()
+}
+function martMessage(r,c,m){
+ const game=r.mart
+ if(m.t==='startMart'&&c===r.host)return martStart(r)
+ if(!['hide','seek'].includes(game.phase)||game.found.has(c.id)||m.round!==game.round)return
+ const seeker=c.id===game.seeker
+ if(m.t==='martPose'&&vector(m.p)&&Number.isFinite(m.y)&&!(seeker&&game.phase==='hide')){
+  broadcast(r,{t:'martPose',id:c.id,p:m.p,y:m.y,round:game.round},c)
+ }
+ if(m.t==='take'){
+  const bot=Number.isInteger(m.bot)&&m.bot>=0&&m.bot<24
+  if(bot?c!==r.host:seeker)return
+  const key=bot?'npc'+m.bot:c.id
+  if(m.item===-1)delete game.held[key]
+  else if(Number.isInteger(m.item)&&m.item>=0&&m.item<738&&!Object.values(game.held).includes(m.item))game.held[key]=m.item
+  else return
+  broadcast(r,{t:'goods',held:game.held})
+ }
+ if(m.t==='fireMart'&&seeker&&game.phase==='seek'&&game.shots>0&&Date.now()-c.lastFire>=230){
+  c.lastFire=Date.now()
+  game.shots--
+  const target=r.members.get(m.target)
+  const found=!!target&&target!==c&&!game.found.has(target.id)
+  if(found){game.found.add(target.id);delete game.held[target.id]}
+  broadcast(r,{t:'martShot',found})
+  martCheck(r)
+  if(game.phase==='seek')martStatus(r)
+ }
+}
+
 let seq=0
 ws.on('connection',(c,req)=>{
  if(req.headers.origin&& !['http://','https://'].some(s=>s+req.headers.host===req.headers.origin))return c.close()
@@ -59,10 +129,12 @@ ws.on('connection',(c,req)=>{
    let code=String(m.code||'').toUpperCase()
    if(!code){
     do{code=Array.from({length:6},()=> 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[randomInt(32)]).join('')}while(rooms.has(code))
-    rooms.set(code,{code,city:!!m.city,host:c,members:new Map(),mode:m.zombies===true?"zombies":m.mode==="teams"?"teams":"sandbox",kills:[0,0],wins:[0,0],round:1,winner:null})
+    rooms.set(code,{code,city:!!m.city,host:c,members:new Map(),mode:m.mart===true?'mart':m.zombies===true?"zombies":m.mode==="teams"?"teams":"sandbox",kills:[0,0],wins:[0,0],round:1,winner:null})
    }
    const r=rooms.get(code)
    if(!r||r.members.size>=8)return send(c,{t:'error',msg:r?'Rummet er fyldt':'Ukendt rumkode'})
+   if((r.mode==='mart')!==(m.mart===true))return send(c,{t:'map',mart:r.mode==='mart',city:r.city,zombies:r.mode==='zombies',code})
+   if(r.mart&&['hide','seek'].includes(r.mart.phase))return send(c,{t:'error',msg:'Runden er i gang. Prøv igen efter runden.'})
    if(r.city!==!!m.city||(r.mode==='zombies')!==(m.zombies===true))return send(c,{t:'map',city:r.city,zombies:r.mode==='zombies',code})
    room=r;c.id=++seq;c.name=String(m.name||'').trim().slice(0,16)||'Spiller '+seq;c.car=-1;c.seat=0
    const members=[...r.members.values()]
@@ -71,9 +143,15 @@ ws.on('connection',(c,req)=>{
    c.hp=100;c.respawnAt=0
    r.members.set(c.id,c)
    send(c,{t:'ready',id:c.id,host:r.host.id,code,url:urls[0]})
+   if(r.mode==='mart'){
+    r.mart??={phase:'waiting',round:0,shots:20,until:0,held:{},found:new Set()}
+    martStatus(r)
+    return
+   }
    send(c,{...matchState(r),team:c.team});list(r);return
   }
   const r=room,id=c.id,host=c===r.host
+  if(r.mart)return martMessage(r,c,m)
   if(m.t==='chat'&&typeof m.text==='string')broadcast(r,{t:'chat',id,text:m.text.slice(0,110)})
   if(m.t==='seat'&&r.mode!=='zombies'&&Number.isInteger(m.car)&&m.car>=-1&&m.car<(r.city?31:5)){
    const others=[...r.members.values()].filter(o=>o!==c&&o.car===m.car)
@@ -121,8 +199,12 @@ ws.on('connection',(c,req)=>{
  c.on('close',()=>{
   if(!room)return
   room.members.delete(c.id)
-  if(room.host===c){rooms.delete(room.code);for(const other of room.members.values())other.close(1000,'end')}
-  else list(room)
+  if(room.host===c){clearTimeout(room.mart?.timer);rooms.delete(room.code);for(const other of room.members.values())other.close(1000,'end')}
+  else if(room.mart){
+   delete room.mart.held[c.id]
+   martCheck(room)
+   martStatus(room)
+  }else list(room)
  })
 })
 setInterval(()=>{for(const c of ws.clients){if(!c.alive)c.terminate();else{c.alive=false;c.ping()}}},25000).unref()
