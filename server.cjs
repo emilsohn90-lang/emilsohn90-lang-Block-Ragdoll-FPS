@@ -45,6 +45,24 @@ function endRound(r,team) {
  },5000).unref()
 }
 
+const {randomUUID}=require('node:crypto')
+function removeMember(room,c){
+ if(room.members.get(c.id)!==c||rooms.get(room.code)!==room)return
+ room.members.delete(c.id)
+ if(room.host===c){
+  clearTimeout(room.mart?.timer)
+  rooms.delete(room.code)
+  for(const other of room.members.values()){
+   clearTimeout(other.expiry)
+   other.close(1000,'end')
+  }
+ }else if(room.mart){
+  delete room.mart.held[c.id]
+  room.mart.found.delete(c.id)
+  martCheck(room)
+  martStatus(room)
+ }else list(room)
+}
 function martStatus(r){
  const game=r.mart
  broadcast(r,{t:'mart',phase:game.phase,round:game.round,seeker:game.seeker,
@@ -76,7 +94,7 @@ function martStart(r){
  game.held={}
  game.phase='countdown'
  game.until=Date.now()+4000
- players.forEach((c,i)=>{c.slot=i;c.skin=randomInt(15);c.lastFire=0})
+ players.forEach((c,i)=>{c.slot=i;c.skin=randomInt(15);c.lastFire=0;c.lastPose=null})
  martStatus(r)
  game.timer=setTimeout(()=>{
   game.phase='hide'
@@ -98,7 +116,8 @@ function martMessage(r,c,m){
  if(!['hide','seek'].includes(game.phase)||game.found.has(c.id)||m.round!==game.round)return
  const seeker=c.id===game.seeker
  if(m.t==='martPose'&&vector(m.p)&&Number.isFinite(m.y)&&!(seeker&&game.phase==='hide')){
-  broadcast(r,{t:'martPose',id:c.id,p:m.p,y:m.y,round:game.round},c)
+  c.lastPose={t:'martPose',id:c.id,p:m.p,y:m.y,round:game.round}
+  broadcast(r,c.lastPose,c)
  }
  if(m.t==='take'){
   const bot=Number.isInteger(m.bot)&&m.bot>=0&&m.bot<24
@@ -139,6 +158,21 @@ ws.on('connection',(c,req)=>{
     rooms.set(code,{code,city:!!m.city,host:c,members:new Map(),mode:m.mart===true?'mart':m.zombies===true?"zombies":m.mode==="teams"?"teams":"sandbox",kills:[0,0],wins:[0,0],round:1,winner:null})
    }
    const r=rooms.get(code)
+   if(r?.mart&&m.mart&&typeof m.resume==='string'){
+    const previous=[...r.members.values()].find(member=>member.resume===m.resume)
+    if(previous&&(!previous.until||Date.now()<previous.until)){
+     clearTimeout(previous.expiry)
+     room=r
+     for(const key of ['id','skin','name','slot','lastFire','lastPose','resume'])c[key]=previous[key]
+     if(r.host===previous)r.host=c
+     r.members.set(c.id,c)
+     previous.close(1000,'resumed')
+     send(c,{t:'ready',id:c.id,host:r.host.id,code,url:urls[0],resume:c.resume,pose:c.lastPose})
+     martStatus(r)
+     for(const member of r.members.values())if(member!==c&&member.lastPose)send(c,member.lastPose)
+     return
+    }
+   }
    if(!r||r.members.size>=8)return send(c,{t:'error',msg:r?'Rummet er fyldt':'Ukendt rumkode'})
    if((r.mode==='mart')!==(m.mart===true))return send(c,{t:'map',mart:r.mode==='mart',city:r.city,zombies:r.mode==='zombies',code})
    if(r.mart&&['countdown','hide','seek'].includes(r.mart.phase))return send(c,{t:'error',msg:'Runden er i gang. Prøv igen efter runden.'})
@@ -149,7 +183,8 @@ ws.on('connection',(c,req)=>{
    c.team=red<=members.length-red?0:1
    c.hp=100;c.respawnAt=0
    r.members.set(c.id,c)
-   send(c,{t:'ready',id:c.id,host:r.host.id,code,url:urls[0]})
+   if(r.mode==='mart')c.resume=randomUUID()
+   send(c,{t:'ready',id:c.id,host:r.host.id,code,url:urls[0],resume:c.resume})
    if(r.mode==='mart'){
     r.mart??={phase:'waiting',round:0,shots:20,until:0,held:{},found:new Set()}
     martStatus(r)
@@ -158,7 +193,7 @@ ws.on('connection',(c,req)=>{
    send(c,{...matchState(r),team:c.team});list(r);return
   }
   const r=room,id=c.id,host=c===r.host
-  if(r.mart)return martMessage(r,c,m)
+  if(r.mart){if(r.members.get(id)===c)martMessage(r,c,m);return}
   if(m.t==='chat'&&typeof m.text==='string')broadcast(r,{t:'chat',id,text:m.text.slice(0,110)})
   if(m.t==='seat'&&r.mode!=='zombies'&&Number.isInteger(m.car)&&m.car>=-1&&m.car<(r.city?31:5)){
    const others=[...r.members.values()].filter(o=>o!==c&&o.car===m.car)
@@ -205,13 +240,12 @@ ws.on('connection',(c,req)=>{
  })
  c.on('close',()=>{
   if(!room)return
-  room.members.delete(c.id)
-  if(room.host===c){clearTimeout(room.mart?.timer);rooms.delete(room.code);for(const other of room.members.values())other.close(1000,'end')}
-  else if(room.mart){
-   delete room.mart.held[c.id]
-   martCheck(room)
-   martStatus(room)
-  }else list(room)
+  if(room.members.get(c.id)!==c||rooms.get(room.code)!==room)return
+  if(room.mart&&['countdown','hide','seek'].includes(room.mart.phase)){
+   c.until=Date.now()+10000
+   c.expiry=setTimeout(()=>removeMember(room,c),10000).unref()
+  }else removeMember(room,c)
+
  })
 })
 setInterval(()=>{for(const c of ws.clients){if(!c.alive)c.terminate();else{c.alive=false;c.ping()}}},25000).unref()
