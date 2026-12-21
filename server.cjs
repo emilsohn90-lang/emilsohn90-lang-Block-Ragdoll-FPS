@@ -60,30 +60,37 @@ function martFinish(r,result){
 }
 function martCheck(r){
  const game=r.mart
- if(!['hide','seek'].includes(game.phase))return
+ if(!['countdown','hide','seek'].includes(game.phase))return
  if(!r.members.has(game.seeker)||r.members.size<2)return martFinish(r,'waiting')
  if([...r.members.keys()].every(id=>id===game.seeker||game.found.has(id)))return martFinish(r,'seeker')
  if(game.shots===0)return martFinish(r,'hiders')
 }
 function martStart(r){
  const game=r.mart, players=[...r.members.values()]
- if(players.length<2||['hide','seek'].includes(game.phase))return
+ if(players.length<2||['countdown','hide','seek'].includes(game.phase))return
  const previous=players.findIndex(c=>c.id===game.seeker)
  game.seeker=players[previous<0?randomInt(players.length):(previous+1)%players.length].id
  game.round++
  game.shots=20
  game.found.clear()
  game.held={}
- game.phase='hide'
- game.until=Date.now()+15000
+ game.phase='countdown'
+ game.until=Date.now()+4000
  players.forEach((c,i)=>{c.slot=i;c.skin=randomInt(15);c.lastFire=0})
  martStatus(r)
  game.timer=setTimeout(()=>{
+  game.phase='hide'
+  game.until=Date.now()+15000
+  martStatus(r)
+  game.timer=setTimeout(()=>martSeek(r),15000).unref()
+ },4000).unref()
+}
+function martSeek(r){
+  const game=r.mart
   game.phase='seek'
   game.until=Date.now()+180000
   martStatus(r)
   game.timer=setTimeout(()=>martFinish(r,'hiders'),180000).unref()
- },15000).unref()
 }
 function martMessage(r,c,m){
  const game=r.mart
@@ -134,7 +141,7 @@ ws.on('connection',(c,req)=>{
    const r=rooms.get(code)
    if(!r||r.members.size>=8)return send(c,{t:'error',msg:r?'Rummet er fyldt':'Ukendt rumkode'})
    if((r.mode==='mart')!==(m.mart===true))return send(c,{t:'map',mart:r.mode==='mart',city:r.city,zombies:r.mode==='zombies',code})
-   if(r.mart&&['hide','seek'].includes(r.mart.phase))return send(c,{t:'error',msg:'Runden er i gang. Prøv igen efter runden.'})
+   if(r.mart&&['countdown','hide','seek'].includes(r.mart.phase))return send(c,{t:'error',msg:'Runden er i gang. Prøv igen efter runden.'})
    if(r.city!==!!m.city||(r.mode==='zombies')!==(m.zombies===true))return send(c,{t:'map',city:r.city,zombies:r.mode==='zombies',code})
    room=r;c.id=++seq;c.name=String(m.name||'').trim().slice(0,16)||'Spiller '+seq;c.car=-1;c.seat=0
    const members=[...r.members.values()]
