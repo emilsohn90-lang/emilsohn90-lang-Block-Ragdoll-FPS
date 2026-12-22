@@ -155,7 +155,7 @@ ws.on('connection',(c,req)=>{
    let code=String(m.code||'').toUpperCase()
    if(!code){
     do{code=Array.from({length:6},()=> 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[randomInt(32)]).join('')}while(rooms.has(code))
-    rooms.set(code,{code,city:!!m.city,host:c,members:new Map(),mode:m.mart===true?'mart':m.zombies===true?"zombies":m.mode==="teams"?"teams":"sandbox",kills:[0,0],wins:[0,0],round:1,winner:null})
+    rooms.set(code,{code,sky:!!m.sky&&!m.city&&!m.mart&&!m.zombies,city:!!m.city,host:c,members:new Map(),mode:m.mart===true?'mart':m.zombies===true?"zombies":m.mode==="teams"?"teams":"sandbox",kills:[0,0],wins:[0,0],round:1,winner:null})
    }
    const r=rooms.get(code)
    if(r?.mart&&m.mart&&typeof m.resume==='string'){
@@ -174,9 +174,9 @@ ws.on('connection',(c,req)=>{
     }
    }
    if(!r||r.members.size>=8)return send(c,{t:'error',msg:r?'Rummet er fyldt':'Ukendt rumkode'})
-   if((r.mode==='mart')!==(m.mart===true))return send(c,{t:'map',mart:r.mode==='mart',city:r.city,zombies:r.mode==='zombies',code})
+   if((r.mode==='mart')!==(m.mart===true))return send(c,{t:'map',mart:r.mode==='mart',sky:r.sky,city:r.city,zombies:r.mode==='zombies',code})
    if(r.mart&&['countdown','hide','seek'].includes(r.mart.phase))return send(c,{t:'error',msg:'Runden er i gang. Prøv igen efter runden.'})
-   if(r.city!==!!m.city||(r.mode==='zombies')!==(m.zombies===true))return send(c,{t:'map',city:r.city,zombies:r.mode==='zombies',code})
+   if(r.sky!==!!m.sky||r.city!==!!m.city||(r.mode==='zombies')!==(m.zombies===true))return send(c,{t:'map',sky:r.sky,city:r.city,zombies:r.mode==='zombies',code})
    room=r;c.id=++seq;c.name=String(m.name||'').trim().slice(0,16)||'Spiller '+seq;c.car=-1;c.seat=0
    const members=[...r.members.values()]
    const red=members.filter(player=>player.team===0).length
@@ -195,7 +195,7 @@ ws.on('connection',(c,req)=>{
   const r=room,id=c.id,host=c===r.host
   if(r.mart){if(r.members.get(id)===c)martMessage(r,c,m);return}
   if(m.t==='chat'&&typeof m.text==='string')broadcast(r,{t:'chat',id,text:m.text.slice(0,110)})
-  if(m.t==='seat'&&r.mode!=='zombies'&&Number.isInteger(m.car)&&m.car>=-1&&m.car<(r.city?31:5)){
+  if(m.t==='seat'&&r.mode!=='zombies'&&Number.isInteger(m.car)&&m.car>=-1&&m.car<(r.sky?16:r.city?31:5)){
    const others=[...r.members.values()].filter(o=>o!==c&&o.car===m.car)
    if(m.car>=0&&(others.some(o=>o.seat===+!!m.seat)||(m.seat&&!others.length)))return send(c,{t:'busy'})
    c.car=m.car;c.seat=+!!m.seat;list(r)
