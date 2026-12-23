@@ -134,7 +134,8 @@ function martMessage(r,c,m){
   const target=r.members.get(m.target)
   const found=!!target&&target!==c&&!game.found.has(target.id)
   if(found){game.found.add(target.id);delete game.held[target.id]}
-  broadcast(r,{t:'martShot',found})
+  const bot=!found&&Number.isInteger(m.bot)&&m.bot>=0&&m.bot<24?m.bot:null
+  broadcast(r,{t:'martShot',found,bot,target:found?target.id:null,variant:game.shots%8})
   martCheck(r)
   if(game.phase==='seek')martStatus(r)
  }
@@ -236,7 +237,8 @@ ws.on('connection',(c,req)=>{
   if(m.t==='world'&&host)broadcast(r,m,c)
   if(m.t==='event'&&raw.length<600&&vector(m.v)&&Number.isInteger(m.i)&&Number.isFinite(m.d))send(r.host,{...m,id})
   if(m.t==='point'&&host&&r.members.has(m.to))send(r.members.get(m.to),{t:'point'})
-  if(m.t==='blast'&&host&&vector(m.v))broadcast(r,m,c)
+  if(m.t==='blast'&&host&&vector(m.v))broadcast(r,{t:'blast',v:m.v,style:[0,1,2].includes(m.style)?m.style:0,variant:[0,1,2,3,4,5].includes(m.variant)?m.variant:0},c)
+  if(m.t==='npcCry'&&host&&vector(m.v)&&Number.isInteger(m.style)&&m.style>=0&&m.style<10&&Number.isInteger(m.variant)&&m.variant>=0&&m.variant<8)broadcast(r,{t:'npcCry',v:m.v,style:m.style,variant:m.variant},c)
  })
  c.on('close',()=>{
   if(!room)return
